@@ -71,6 +71,17 @@
   .heart.off path{ fill: rgba(35,31,25,.16); }
   .heart.pop{ animation: heartPop .3s ease-out; }
   @keyframes heartPop{ 0%{ transform: scale(1.25); } 100%{ transform: scale(1); } }
+  .hud-right{ display: flex; align-items: center; gap: 10px; }
+  .sound-btn{
+    width: 44px; height: 44px;
+    display: grid; place-items: center;
+    padding: 0; border: 0; border-radius: 12px;
+    background: rgba(35,31,25,.08);
+    font-size: 19px; line-height: 1;
+    cursor: pointer;
+    transition: transform .12s ease-out, background-color .15s ease-out;
+  }
+  .sound-btn:active{ transform: scale(.94); background: rgba(35,31,25,.14); }
 
   /* ── 판 ── */
   .stage{
@@ -316,7 +327,10 @@
 <div class="app">
   <header class="hud">
     <div class="lv"><span class="lv-label">레벨</span><strong id="lvNum">1</strong></div>
-    <div class="lives" id="lives" role="img" aria-label="남은 생명 3개"></div>
+    <div class="hud-right">
+      <button class="sound-btn" id="soundBtn" type="button" aria-label="소리 켜기/끄기" aria-pressed="true">🔊</button>
+      <div class="lives" id="lives" role="img" aria-label="남은 생명 3개"></div>
+    </div>
   </header>
 
   <main class="stage">
@@ -368,6 +382,7 @@
     level: 'arrowEscape.level',
     best: 'arrowEscape.best',
     clears: 'arrowEscape.clears',
+    sound: 'arrowEscape.sound',
   };
 
   const store = {
@@ -382,10 +397,17 @@
     setNum(key, value) {
       try { localStorage.setItem(key, String(value)); } catch (e) {}
     },
+    getRaw(key, fallback) {
+      try { const raw = localStorage.getItem(key); return raw === null ? fallback : raw; } catch (e) { return fallback; }
+    },
+    setRaw(key, value) {
+      try { localStorage.setItem(key, value); } catch (e) {}
+    },
   };
 
   const el = {
     lvNum: document.getElementById('lvNum'),
+    soundBtn: document.getElementById('soundBtn'),
     lives: document.getElementById('lives'),
     grid: document.getElementById('grid'),
     undoBtn: document.getElementById('undoBtn'),
@@ -421,6 +443,160 @@
 
   const cellEls = new Map();
   let overlayAction = null;
+
+  /* ───────── 소리 (Web Audio 인라인 합성) ───────── */
+
+  const AC = window.AudioContext || window.webkitAudioContext || null;
+  let soundOn = store.getRaw(KEYS.sound, '1') !== '0';
+  let audioCtx = null;
+  let noiseBuf = null;
+  let combo = 0;
+  let lastEscapeAt = 0;
+  let comboTimer = 0;
+
+  function ensureCtx() {
+    if (audioCtx) return audioCtx;
+    if (!AC) return null;
+    try {
+      audioCtx = new AC();
+      const len = Math.max(1, Math.floor(audioCtx.sampleRate * 0.12));
+      noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    } catch (e) {
+      audioCtx = null;
+    }
+    return audioCtx;
+  }
+
+  function unlockAudio() {
+    if (!soundOn) return;
+    const ctx = ensureCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (e) {}
+    }
+  }
+
+  function activeCtx() {
+    if (!soundOn) return null;
+    const ctx = ensureCtx();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') unlockAudio();
+    return ctx;
+  }
+
+  function tone(ctx, o) {
+    const t0 = ctx.currentTime + (o.delay || 0);
+    const dur = o.dur || 0.12;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = o.type || 'triangle';
+    osc.frequency.setValueAtTime(o.freq, t0);
+    if (o.toFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.toFreq), t0 + dur);
+    const vol = o.vol == null ? 0.09 : o.vol;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + Math.min(dur / 2, o.attack || 0.008));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
+  }
+
+  function noise(ctx, o) {
+    if (!noiseBuf) return;
+    const t0 = ctx.currentTime + (o.delay || 0);
+    const dur = o.dur || 0.04;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(o.freq || 1800, t0);
+    f.Q.setValueAtTime(o.q || 1.2, t0);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(o.vol == null ? 0.05 : o.vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(ctx.destination);
+    src.start(t0);
+    src.stop(t0 + dur + 0.02);
+  }
+
+  function resetCombo() {
+    combo = 0;
+    clearTimeout(comboTimer);
+  }
+
+  /* 화살표 탈출: 짧은 우드 "톡", 연속 탈출할수록 음이 조금씩 올라감 */
+  function sfxEscape() {
+    const ctx = activeCtx();
+    const now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (now - lastEscapeAt < 1100) combo = Math.min(combo + 1, 6);
+    else combo = 0;
+    lastEscapeAt = now;
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { combo = 0; }, 1200);
+    if (!ctx) return;
+    const m = Math.pow(2, (combo * 1.5) / 12);
+    tone(ctx, { type: 'triangle', freq: 620 * m, toFreq: 430 * m, dur: 0.09, vol: 0.10 });
+    tone(ctx, { type: 'sine', freq: 1240 * m, toFreq: 930 * m, dur: 0.055, vol: 0.04 });
+    noise(ctx, { freq: 2100 + combo * 140, q: 1.4, dur: 0.035, vol: 0.045 });
+  }
+
+  /* 막힌 화살표: 짧고 낮은 "툭" */
+  function sfxBlocked() {
+    resetCombo();
+    const ctx = activeCtx();
+    if (!ctx) return;
+    tone(ctx, { type: 'sine', freq: 150, toFreq: 82, dur: 0.16, vol: 0.14 });
+    tone(ctx, { type: 'triangle', freq: 108, toFreq: 70, dur: 0.11, vol: 0.06 });
+    noise(ctx, { freq: 480, q: 0.8, dur: 0.05, vol: 0.035 });
+  }
+
+  /* 레벨 클리어: 밝은 4음 상승 멜로디 */
+  function sfxClear() {
+    resetCombo();
+    const ctx = activeCtx();
+    if (!ctx) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, i) => {
+      const dur = i === notes.length - 1 ? 0.34 : 0.17;
+      tone(ctx, { type: 'triangle', freq: f, dur: dur, vol: 0.09, delay: i * 0.085 });
+      tone(ctx, { type: 'sine', freq: f * 2, dur: dur * 0.6, vol: 0.032, delay: i * 0.085 });
+    });
+  }
+
+  /* 게임 오버: 짧은 하강음 */
+  function sfxFail() {
+    resetCombo();
+    const ctx = activeCtx();
+    if (!ctx) return;
+    const notes = [392.0, 329.63, 261.63];
+    notes.forEach((f, i) => {
+      tone(ctx, { type: 'triangle', freq: f, toFreq: f * 0.93, dur: 0.22, vol: 0.085, delay: i * 0.115 });
+    });
+  }
+
+  function renderSoundBtn() {
+    el.soundBtn.textContent = soundOn ? '🔊' : '🔇';
+    el.soundBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  }
+
+  function toggleSound() {
+    soundOn = !soundOn;
+    store.setRaw(KEYS.sound, soundOn ? '1' : '0');
+    renderSoundBtn();
+    if (soundOn) {
+      unlockAudio();
+      const ctx = activeCtx();
+      if (ctx) tone(ctx, { type: 'sine', freq: 740, toFreq: 880, dur: 0.07, vol: 0.06 });
+    }
+  }
 
   /* ───────── 판 생성 ───────── */
 
@@ -605,6 +781,7 @@
     state.hintLeft = 1;
     state.locked = false;
     state.hintKey = null;
+    resetCombo();
 
     el.lvNum.textContent = String(level);
     el.overlay.hidden = true;
@@ -651,6 +828,7 @@
     setTimeout(cleanup, 700);
 
     cellEls.delete(r + ',' + c);
+    sfxEscape();
 
     if (state.remaining === 0) {
       state.locked = true;
@@ -659,6 +837,7 @@
   }
 
   function blocked(r, c, b) {
+    sfxBlocked();
     state.lives = Math.max(0, state.lives - 1);
     renderLives();
     updateTools();
@@ -750,6 +929,7 @@
   }
 
   function showClear() {
+    sfxClear();
     const cleared = state.level;
     state.best = Math.max(state.best, cleared);
     state.clears += 1;
@@ -772,6 +952,7 @@
   }
 
   function showFail() {
+    sfxFail();
     state.nextLevel = state.level;
     saveProgress();
 
@@ -784,6 +965,10 @@
     el.overlay.hidden = false;
   }
 
+  el.soundBtn.addEventListener('click', toggleSound);
+  ['pointerdown', 'touchstart', 'keydown'].forEach((ev) => {
+    window.addEventListener(ev, unlockAudio, { passive: true });
+  });
   el.undoBtn.addEventListener('click', useUndo);
   el.hintBtn.addEventListener('click', useHint);
   el.ovShareBtn.addEventListener('click', shareRecord);
@@ -797,6 +982,7 @@
   /* ───────── 시작 ───────── */
 
   buildHearts();
+  renderSoundBtn();
 
   state.level = Math.max(1, Math.floor(store.getNum(KEYS.level, 1)));
   state.best = Math.max(0, Math.floor(store.getNum(KEYS.best, 0)));
