@@ -434,6 +434,14 @@
     font-size:12.5px; font-weight:700; text-decoration:underline; text-underline-offset:3px;
     cursor:pointer;
   }
+  .pin-input{
+    display:block; width:100%; margin:14px 0 6px; padding:12px 14px; min-height:52px;
+    border:2px solid rgba(255,255,255,.18); border-radius:12px; background:rgba(0,0,0,.3);
+    color:var(--ink); font-size:24px; font-weight:800; letter-spacing:9px; text-align:center;
+  }
+  .pin-input:focus{ outline:none; border-color:var(--gold); }
+  .pin-input.bad{ border-color:#FF6B6B; animation:shake .3s; }
+  @keyframes shake{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
   .admin-stats{ display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:14px; }
   .admin-figure{ background:rgba(255,255,255,.055); border-radius:12px; padding:8px 10px; text-align:left; min-width:0; }
   .admin-figure small{ display:block; font-size:10.5px; font-weight:600; color:var(--muted); }
@@ -526,7 +534,17 @@
         <div class="legend-row"><span class="lg push">»</span>밀치기 — 빠지며 옆에 붙은 같은 층 화살표를 진행 방향 1칸 밀기</div>
       </div>
       <button class="main-btn" id="settingsClose" type="button">닫기</button>
-      <button class="admin-link" id="adminOpen" type="button">관리자 모드</button>
+    </div>
+  </div>
+
+  <!-- 관리자 잠금 번호 -->
+  <div class="overlay" id="pinSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+      <h2 id="pinTitle">잠금 번호</h2>
+      <p class="sub" id="pinNote">4자리 번호를 입력해요.</p>
+      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4자리 잠금 번호">
+      <button class="main-btn" id="pinOk" type="button">확인</button>
+      <button class="ghost-btn" id="pinCancel" type="button">닫기</button>
     </div>
   </div>
 
@@ -632,7 +650,12 @@
     settingsSheet: document.getElementById('settingsSheet'),
     speedSwitch: document.getElementById('speedSwitch'),
     settingsClose: document.getElementById('settingsClose'),
-    adminOpen: document.getElementById('adminOpen'),
+    pinSheet: document.getElementById('pinSheet'),
+    pinInput: document.getElementById('pinInput'),
+    pinNote: document.getElementById('pinNote'),
+    pinOk: document.getElementById('pinOk'),
+    pinCancel: document.getElementById('pinCancel'),
+    settingsTitle: document.getElementById('settingsTitle'),
     adminSheet: document.getElementById('adminSheet'),
     adminNote: document.getElementById('adminNote'),
     adminStats: document.getElementById('adminStats'),
@@ -1345,7 +1368,7 @@
   }
 
   function updatePaused() {
-    state.paused = !el.overlay.hidden || !el.levelSheet.hidden || !el.settingsSheet.hidden || !el.adminSheet.hidden;
+    state.paused = !el.overlay.hidden || !el.levelSheet.hidden || !el.settingsSheet.hidden || !el.pinSheet.hidden || !el.adminSheet.hidden;
     lastFrame = performance.now();
   }
   function closeOverlay() { el.overlay.hidden = true; overlayAction = null; updatePaused(); }
@@ -1359,6 +1382,7 @@
     el.overlay.hidden = true;
     el.levelSheet.hidden = true;
     el.settingsSheet.hidden = true;
+    el.pinSheet.hidden = true;
     el.adminSheet.hidden = true;
 
     state.level = level;
@@ -1513,7 +1537,63 @@
   el.settingsSheet.addEventListener('click', (e) => { if (e.target === el.settingsSheet) { el.settingsSheet.hidden = true; updatePaused(); } });
   el.speedSwitch.addEventListener('click', toggleSpeed);
 
-  el.adminOpen.addEventListener('click', openAdmin);
+  /* 비밀 터치: 설정 제목을 2.5초 안에 7번 탭하면 잠금 번호창이 뜸 */
+  const PIN_HASH = 'cd4dc3be25929d87a6011db29e253d6ce02e88bb9f45742a969eb5b5b0125203';
+  const SECRET_TAPS = 7, SECRET_MS = 2500;
+  let tapTimes = [];
+  el.settingsTitle.addEventListener('click', () => {
+    const now = Date.now();
+    tapTimes = tapTimes.filter(t => now - t < SECRET_MS);
+    tapTimes.push(now);
+    if (tapTimes.length >= SECRET_TAPS) {
+      tapTimes = [];
+      openPin();
+    }
+  });
+
+  function openPin() {
+    el.pinInput.value = '';
+    el.pinInput.classList.remove('bad');
+    el.pinNote.textContent = '4자리 번호를 입력해요.';
+    el.pinSheet.hidden = false;
+    updatePaused();
+    setTimeout(() => el.pinInput.focus(), 60);
+  }
+  function closePin() {
+    el.pinSheet.hidden = true;
+    el.pinInput.value = '';
+    updatePaused();
+  }
+  async function sha256Hex(s) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function tryPin() {
+    const v = el.pinInput.value.trim();
+    if (!/^[0-9]{4}$/.test(v)) {
+      el.pinNote.textContent = '4자리 숫자로 입력해요.';
+      el.pinInput.classList.add('bad');
+      return;
+    }
+    const h = await sha256Hex(v);
+    if (h === PIN_HASH) {
+      el.pinSheet.hidden = true;
+      el.pinInput.value = '';
+      openAdmin();
+    } else {
+      el.pinNote.textContent = '번호가 맞지 않아요.';
+      el.pinInput.value = '';
+      el.pinInput.classList.remove('bad');
+      void el.pinInput.offsetWidth;
+      el.pinInput.classList.add('bad');
+      el.pinInput.focus();
+    }
+  }
+  el.pinOk.addEventListener('click', tryPin);
+  el.pinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryPin(); });
+  el.pinCancel.addEventListener('click', closePin);
+  el.pinSheet.addEventListener('click', (e) => { if (e.target === el.pinSheet) closePin(); });
+
   el.adminClose.addEventListener('click', closeAdmin);
   el.adminSheet.addEventListener('click', (e) => { if (e.target === el.adminSheet) closeAdmin(); });
   el.adminUnlock.addEventListener('click', unlockAllLevels);
