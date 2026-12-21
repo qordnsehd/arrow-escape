@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F2EBDC">
+<title>화살표 탈출 — 한 판 퍼즐 게임</title>
+<meta name="description" content="막힌 화살표를 차근차근 빼내는 한 판 퍼즐 게임. 설치 없이 브라우저에서 바로 플레이하세요.">
+<link rel="canonical" href="https://qordnsehd.github.io/arrow-escape/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="화살표 탈출">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:title" content="화살표 탈출">
+<meta property="og:description" content="막힌 화살표를 차근차근 빼내는 한 판 퍼즐 게임. 설치 없이 브라우저에서 바로 플레이하세요.">
+<meta property="og:url" content="https://qordnsehd.github.io/arrow-escape/">
+<meta property="og:image" content="https://qordnsehd.github.io/arrow-escape/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="화살표 탈출">
+<meta name="twitter:description" content="막힌 화살표를 차근차근 빼내는 한 판 퍼즐 게임. 설치 없이 브라우저에서 바로 플레이하세요.">
+<meta name="twitter:image" content="https://qordnsehd.github.io/arrow-escape/og.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23231F19'/%3E%3Cpath d='M12 18.7V5.5M6.2 11.3 12 5.5l5.8 5.8' fill='none' stroke='%23F7F1E4' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    color-scheme: light;
+    --paper:#F2EBDC;
+    --board:#FBF6E9;
+    --ink:#231F19;
+    --ink-soft:#665D4F;
+    --accent:#BE3A24;
+    --on-ink:#F7F1E4;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Pretendard, system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    overscroll-behavior: none;
+    min-height: 100dvh;
+  }
+  .app{
+    min-height: 100dvh;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 10px calc(env(safe-area-inset-bottom, 0px) + 6px);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  @media (max-width: 350px){
+    .app{ padding-left: 4px; padding-right: 4px; }
+    .board{ padding: 5px; }
+  }
+
+  /* ── 상단: 레벨 · 생명 ── */
+  .hud{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 0;
+  }
+  .lv{ display: flex; align-items: baseline; gap: 8px; }
+  .lv-label{ font-size: 15px; font-weight: 600; color: var(--ink-soft); }
+  #lvNum{ font-size: 28px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; }
+  .lives{ display: flex; gap: 4px; }
+  .heart{ width: 24px; height: 24px; display: block; }
+  .heart path{ fill: var(--accent); transition: fill .25s ease; }
+  .heart.off path{ fill: rgba(35,31,25,.16); }
+  .heart.pop{ animation: heartPop .3s ease-out; }
+  @keyframes heartPop{ 0%{ transform: scale(1.25); } 100%{ transform: scale(1); } }
+
+  /* ── 판 ── */
+  .stage{
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .board{
+    position: relative;
+    width: min(100%, 440px, 68vh);
+    width: min(100%, 440px, 68dvh);
+    aspect-ratio: 1 / 1;
+    background: var(--board);
+    border: 2px solid var(--ink);
+    border-radius: 20px;
+    padding: 8px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .grid{ position: relative; width: 100%; height: 100%; }
+
+  .slot{ position: absolute; pointer-events: none; }
+  .slot i{
+    position: absolute; inset: 3.5%;
+    border-radius: 26%;
+    background: rgba(35,31,25,.06);
+  }
+
+  .arrow{
+    position: absolute;
+    padding: 0; border: 0; background: none;
+    cursor: pointer;
+    z-index: 2;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .arrow .tile{
+    position: absolute; inset: 4%;
+    border-radius: 26%;
+    background: var(--ink);
+    display: grid; place-items: center;
+    transition: transform .12s ease-out, background-color .15s ease-out;
+  }
+  .arrow svg{
+    width: 58%; height: 58%;
+    overflow: visible;
+    transform: rotate(var(--deg, 0deg));
+  }
+  .arrow svg path{
+    fill: none; stroke: var(--on-ink);
+    stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .d0{ --deg: 0deg; }
+  .d1{ --deg: 180deg; }
+  .d2{ --deg: -90deg; }
+  .d3{ --deg: 90deg; }
+
+  .arrow:active .tile{ transform: scale(.92); }
+
+  .arrow.hint{ z-index: 4; }
+  .arrow.hint .tile{ background: var(--accent); animation: hintPulse 1s ease-in-out infinite; }
+  @keyframes hintPulse{
+    0%,100%{ transform: scale(1); }
+    50%{ transform: scale(1.07); }
+  }
+
+  .arrow.wrong{ z-index: 3; }
+  .arrow.wrong .tile{
+    background: var(--accent);
+    animation: shake 380ms cubic-bezier(.36,.07,.19,.97);
+  }
+  @keyframes shake{
+    0%,100%{ transform: translateX(0) rotate(0); }
+    15%{ transform: translateX(-10%) rotate(-3deg); }
+    30%{ transform: translateX(9%) rotate(3deg); }
+    45%{ transform: translateX(-8%) rotate(-2deg); }
+    60%{ transform: translateX(6%) rotate(2deg); }
+    78%{ transform: translateX(-3%) rotate(0); }
+  }
+
+  .arrow.enter .tile{
+    animation: enterPop .22s ease-out backwards;
+    animation-delay: calc(var(--i, 0) * 3ms);
+  }
+  @keyframes enterPop{
+    from{ opacity: 0; transform: scale(.6); }
+    to{ opacity: 1; transform: scale(1); }
+  }
+
+  .arrow.fly{
+    pointer-events: none;
+    z-index: 9;
+    animation: fly var(--fly-dur, 230ms) cubic-bezier(.5, 0, .9, .45) forwards;
+  }
+  @keyframes fly{
+    0%{ transform: translate(0, 0) scale(1); opacity: 1; }
+    25%{ transform: translate(calc(var(--tx) * .2), calc(var(--ty) * .2)) scale(1.07); opacity: 1; }
+    100%{ transform: translate(var(--tx), var(--ty)) scale(1.05); opacity: 0; }
+  }
+
+  .minus{
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--board);
+    color: var(--accent);
+    font-size: 14px; font-weight: 800; line-height: 1.45;
+    pointer-events: none;
+    z-index: 6;
+    animation: minusUp .7s ease-out forwards;
+  }
+  @keyframes minusUp{
+    0%{ opacity: 0; transform: translate(-50%, -30%) scale(.8); }
+    20%{ opacity: 1; transform: translate(-50%, -70%) scale(1); }
+    100%{ opacity: 0; transform: translate(-50%, -180%) scale(1); }
+  }
+
+  /* ── 안내 · 버튼 ── */
+  .tip{
+    margin: 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+  .tools{ display: flex; gap: 10px; }
+  .tool{
+    flex: 1;
+    min-height: 48px;
+    border: 0;
+    border-radius: 14px;
+    background: rgba(35,31,25,.08);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    cursor: pointer;
+    transition: transform .12s ease-out, background-color .15s ease-out, opacity .15s ease-out;
+  }
+  .tool:active{ transform: scale(.97); background: rgba(35,31,25,.14); }
+  .tool .count{
+    display: inline-grid; place-items: center;
+    min-width: 22px; height: 22px; padding: 0 6px;
+    border-radius: 11px;
+    background: var(--accent);
+    color: var(--on-ink);
+    font-size: 13px; font-weight: 700;
+  }
+  .tool.idle{ opacity: .55; }
+  .tool.used{ opacity: .3; }
+  .tool.used .count{ background: rgba(35,31,25,.4); }
+
+  .foot{ display: flex; justify-content: center; }
+  .foot-btn{
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 40px;
+    padding: 0 18px;
+    border: 0; border-radius: 999px;
+    background: none;
+    color: var(--ink-soft);
+    font: inherit;
+    font-size: 14px; font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    transition: transform .12s ease-out, background-color .15s ease-out;
+  }
+  .foot-btn:active{ transform: scale(.96); background: rgba(35,31,25,.08); }
+
+  .toast{
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+    transform: translate(-50%, 8px);
+    background: var(--ink);
+    color: var(--on-ink);
+    font-size: 14px; font-weight: 600;
+    padding: 10px 16px;
+    border-radius: 999px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s ease-out, transform .18s ease-out;
+    z-index: 60;
+  }
+  .toast.show{ opacity: 1; transform: translate(-50%, 0); }
+
+  /* ── 클리어 · 실패 ── */
+  .overlay{
+    position: fixed; inset: 0;
+    background: rgba(35,31,25,.42);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    z-index: 50;
+    animation: fadeIn .18s ease-out;
+  }
+  .overlay[hidden]{ display: none; }
+  @keyframes fadeIn{ from{ opacity: 0; } to{ opacity: 1; } }
+  .sheet{
+    width: 100%; max-width: 320px;
+    background: var(--board);
+    border-radius: 22px;
+    padding: 26px 22px 20px;
+    text-align: center;
+    box-shadow: 0 12px 36px rgba(0,0,0,.28);
+    animation: sheetIn .22s cubic-bezier(.2,.9,.3,1.15);
+  }
+  @keyframes sheetIn{
+    from{ opacity: 0; transform: translateY(10px) scale(.96); }
+    to{ opacity: 1; transform: none; }
+  }
+  .sheet h2{ margin: 0; font-size: 26px; letter-spacing: -0.02em; text-wrap: balance; }
+  .overlay.fail .sheet h2{ color: var(--accent); }
+  .sheet p{ margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: var(--ink-soft); }
+  .main-btn{
+    margin-top: 20px;
+    width: 100%; min-height: 52px;
+    border: 0; border-radius: 14px;
+    background: var(--ink); color: var(--on-ink);
+    font: inherit; font-size: 17px; font-weight: 700;
+    cursor: pointer;
+    transition: transform .12s ease-out;
+  }
+  .main-btn:active{ transform: scale(.97); }
+  .sub-btn{
+    margin-top: 10px;
+    width: 100%; min-height: 46px;
+    border: 2px solid var(--ink); border-radius: 14px;
+    background: none; color: var(--ink);
+    font: inherit; font-size: 15px; font-weight: 700;
+    cursor: pointer;
+    transition: transform .12s ease-out, background-color .15s ease-out;
+  }
+  .sub-btn:active{ transform: scale(.97); background: rgba(35,31,25,.08); }
+  .sub-btn[hidden]{ display: none; }
+
+  button:focus-visible, a:focus-visible{ outline: 3px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="hud">
+    <div class="lv"><span class="lv-label">레벨</span><strong id="lvNum">1</strong></div>
+    <div class="lives" id="lives" role="img" aria-label="남은 생명 3개"></div>
+  </header>
+
+  <main class="stage">
+    <div class="board" id="board">
+      <div class="grid" id="grid"></div>
+    </div>
+  </main>
+
+  <p class="tip">막힌 화살표를 누르면 생명이 하나 줄어요</p>
+
+  <div class="tools">
+    <button class="tool" id="undoBtn" type="button" aria-label="되돌리기, 잃은 생명 1개 회복">
+      <span>되돌리기</span><b class="count" id="undoCount">1</b>
+    </button>
+    <button class="tool" id="hintBtn" type="button" aria-label="힌트, 지금 빠질 수 있는 화살표를 보여 줌">
+      <span>힌트</span><b class="count" id="hintCount">1</b>
+    </button>
+  </div>
+
+  <footer class="foot">
+    <button class="foot-btn" id="footShareBtn" type="button">기록 공유</button>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="overlay" id="overlay" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ovTitle">
+      <h2 id="ovTitle">클리어</h2>
+      <p id="ovSub"></p>
+      <button class="main-btn" id="ovBtn" type="button">다음 레벨</button>
+      <button class="sub-btn" id="ovShareBtn" type="button">기록 공유</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* 방향: 0 위, 1 아래, 2 왼쪽, 3 오른쪽 */
+  const DIRS = [
+    { name: '위',     dr: -1, dc: 0 },
+    { name: '아래',   dr: 1,  dc: 0 },
+    { name: '왼쪽',   dr: 0,  dc: -1 },
+    { name: '오른쪽', dr: 0,  dc: 1 },
+  ];
+
+  const KEYS = {
+    level: 'arrowEscape.level',
+    best: 'arrowEscape.best',
+    clears: 'arrowEscape.clears',
+  };
+
+  const store = {
+    getNum(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw === null) return fallback;
+        const v = Number(raw);
+        return Number.isFinite(v) ? v : fallback;
+      } catch (e) { return fallback; }
+    },
+    setNum(key, value) {
+      try { localStorage.setItem(key, String(value)); } catch (e) {}
+    },
+  };
+
+  const el = {
+    lvNum: document.getElementById('lvNum'),
+    lives: document.getElementById('lives'),
+    grid: document.getElementById('grid'),
+    undoBtn: document.getElementById('undoBtn'),
+    hintBtn: document.getElementById('hintBtn'),
+    undoCount: document.getElementById('undoCount'),
+    hintCount: document.getElementById('hintCount'),
+    toast: document.getElementById('toast'),
+    overlay: document.getElementById('overlay'),
+    ovTitle: document.getElementById('ovTitle'),
+    ovSub: document.getElementById('ovSub'),
+    ovBtn: document.getElementById('ovBtn'),
+    ovShareBtn: document.getElementById('ovShareBtn'),
+    footShareBtn: document.getElementById('footShareBtn'),
+  };
+
+  const GAME_URL = 'https://qordnsehd.github.io/arrow-escape/';
+
+  const state = {
+    level: 1,
+    best: 0,
+    clears: 0,
+    nextLevel: 1,
+    n: 4,
+    grid: [],
+    total: 0,
+    remaining: 0,
+    lives: 3,
+    undoLeft: 1,
+    hintLeft: 1,
+    locked: false,
+    hintKey: null,
+  };
+
+  const cellEls = new Map();
+  let overlayAction = null;
+
+  /* ───────── 판 생성 ───────── */
+
+  function rayClear(g, n, r, c, d) {
+    const dr = DIRS[d].dr, dc = DIRS[d].dc;
+    let rr = r + dr, cc = c + dc;
+    while (rr >= 0 && rr < n && cc >= 0 && cc < n) {
+      if (g[rr][cc] !== -1) return false;
+      rr += dr; cc += dc;
+    }
+    return true;
+  }
+
+  /* 지금 상태에서 바로 나갈 수 있는 화살표가 하나라도 있으면 지우는 것을 반복 */
+  function isSolvable(grid, n) {
+    const g = grid.map(row => row.slice());
+    let rem = 0;
+    for (const row of g) for (const v of row) if (v !== -1) rem++;
+    let changed = true;
+    while (rem > 0 && changed) {
+      changed = false;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        if (g[r][c] !== -1 && rayClear(g, n, r, c, g[r][c])) {
+          g[r][c] = -1; rem--; changed = true;
+        }
+      }
+    }
+    return rem === 0;
+  }
+
+  /*
+   * 빈 판에서 시작해 "나중에 빠지는 풀의 역순"으로 화살표를 놓는다.
+   * 놓을 때 그 방향 가장자리까지 길에 이미 놓인 화살표가 없어야 한다.
+   * 안쪽 칸을 먼저 채우도록 가중치를 두어 밀도가 높아도 막히지 않는다.
+   */
+  function generateBoard(n, target) {
+    let t = target;
+    for (let round = 0; round < 4; round++) {
+      for (let attempt = 0; attempt < 150; attempt++) {
+        const g = Array.from({ length: n }, () => Array(n).fill(-1));
+        let placed = 0;
+        while (placed < t) {
+          const cands = [];
+          let total = 0;
+          for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+            if (g[r][c] !== -1) continue;
+            const dirs = [];
+            for (let d = 0; d < 4; d++) if (rayClear(g, n, r, c, d)) dirs.push(d);
+            if (dirs.length) {
+              const depth = Math.min(r, c, n - 1 - r, n - 1 - c);
+              const w = Math.pow(depth + 1, 3);
+              cands.push([r, c, dirs, w]);
+              total += w;
+            }
+          }
+          if (!cands.length) break;
+          let x = Math.random() * total;
+          let pick = cands[cands.length - 1];
+          for (const cd of cands) { x -= cd[3]; if (x <= 0) { pick = cd; break; } }
+          const d = pick[2][Math.floor(Math.random() * pick[2].length)];
+          g[pick[0]][pick[1]] = d;
+          placed++;
+        }
+        if (placed === t && isSolvable(g, n)) return g;
+      }
+      t = Math.max(4, t - 2);
+    }
+    return null;
+  }
+
+  function levelConfig(level) {
+    if (level <= 3) return { n: 4, density: 0.60 + 0.05 * (level - 1) };  // 60 → 70%
+    if (level <= 6) return { n: 5, density: 0.62 + 0.06 * (level - 4) };  // 62 → 74%
+    if (level <= 9) return { n: 6, density: 0.62 + 0.07 * (level - 7) };  // 62 → 76%
+    if (level === 10) return { n: 7, density: 0.64 };
+    if (level === 11) return { n: 7, density: 0.72 };
+    if (level === 12) return { n: 7, density: 0.80 };
+    return { n: 7, density: 0.85 };
+  }
+
+  /* ───────── 화면 ───────── */
+
+  function buildHearts() {
+    const heart = '<svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3C10.9 19.5 4.5 15.1 4.5 9.9 4.5 7.4 6.5 5.5 8.8 5.5c1.4 0 2.6.7 3.2 1.7.6-1 1.8-1.7 3.2-1.7 2.3 0 4.3 1.9 4.3 4.4 0 5.2-6.4 9.6-7.5 10.4z"/></svg>';
+    el.lives.innerHTML = heart + heart + heart;
+  }
+
+  function renderLives() {
+    el.lives.setAttribute('aria-label', '남은 생명 ' + state.lives + '개');
+    Array.from(el.lives.children).forEach((h, i) => {
+      h.classList.toggle('off', i >= state.lives);
+    });
+  }
+
+  function renderBoard() {
+    el.grid.innerHTML = '';
+    cellEls.clear();
+    const n = state.n;
+
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const slot = document.createElement('span');
+      slot.className = 'slot';
+      slot.style.left = (c * 100 / n) + '%';
+      slot.style.top = (r * 100 / n) + '%';
+      slot.style.width = (100 / n) + '%';
+      slot.style.height = (100 / n) + '%';
+      slot.innerHTML = '<i></i>';
+      el.grid.appendChild(slot);
+    }
+
+    let idx = 0;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const d = state.grid[r][c];
+      if (d === -1) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'arrow d' + d + ' enter';
+      b.style.left = (c * 100 / n) + '%';
+      b.style.top = (r * 100 / n) + '%';
+      b.style.width = (100 / n) + '%';
+      b.style.height = (100 / n) + '%';
+      b.style.setProperty('--i', idx++);
+      b.dataset.r = r;
+      b.dataset.c = c;
+      b.setAttribute('aria-label', (r + 1) + '행 ' + (c + 1) + '열, ' + DIRS[d].name + ' 화살표');
+      b.innerHTML = '<span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18.7V5.5M6.2 11.3 12 5.5l5.8 5.8"/></svg></span>';
+      b.addEventListener('click', () => onTap(r, c));
+      el.grid.appendChild(b);
+      cellEls.set(r + ',' + c, b);
+    }
+  }
+
+  function updateTools() {
+    el.undoCount.textContent = String(state.undoLeft);
+    el.hintCount.textContent = String(state.hintLeft);
+
+    el.undoBtn.classList.toggle('used', state.undoLeft <= 0);
+    el.undoBtn.classList.toggle('idle', state.undoLeft > 0 && state.lives >= 3);
+    el.undoBtn.setAttribute('aria-disabled', state.undoLeft <= 0 ? 'true' : 'false');
+
+    el.hintBtn.classList.toggle('used', state.hintLeft <= 0);
+    el.hintBtn.setAttribute('aria-disabled', state.hintLeft <= 0 ? 'true' : 'false');
+  }
+
+  let toastTimer = 0;
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1700);
+  }
+
+  function showMinus(r, c) {
+    const n = state.n;
+    const m = document.createElement('span');
+    m.className = 'minus';
+    m.textContent = '−1';
+    m.style.left = ((c + 0.5) * 100 / n) + '%';
+    m.style.top = ((r + 0.5) * 100 / n) + '%';
+    el.grid.appendChild(m);
+    setTimeout(() => m.remove(), 720);
+  }
+
+  /* ───────── 게임 진행 ───────── */
+
+  function startLevel(level) {
+    const cfg = levelConfig(level);
+    const n = cfg.n;
+    const target = Math.min(n * n, Math.ceil(n * n * cfg.density));
+    const grid = generateBoard(n, target) || [];
+
+    let count = 0;
+    for (const row of grid) for (const v of row) if (v !== -1) count++;
+
+    state.level = level;
+    state.n = n;
+    state.grid = grid;
+    state.total = count;
+    state.remaining = count;
+    state.lives = 3;
+    state.undoLeft = 1;
+    state.hintLeft = 1;
+    state.locked = false;
+    state.hintKey = null;
+
+    el.lvNum.textContent = String(level);
+    el.overlay.hidden = true;
+    overlayAction = null;
+
+    renderBoard();
+    renderLives();
+    updateTools();
+  }
+
+  function onTap(r, c) {
+    if (state.locked) return;
+    const d = state.grid[r][c];
+    if (d === -1) return;
+    const b = cellEls.get(r + ',' + c);
+    if (!b || b.classList.contains('fly')) return;
+
+    if (rayClear(state.grid, state.n, r, c, d)) launch(r, c, b, d);
+    else blocked(r, c, b);
+  }
+
+  function launch(r, c, b, d) {
+    const n = state.n;
+    state.grid[r][c] = -1;
+    state.remaining--;
+    if (state.hintKey === r + ',' + c) state.hintKey = null;
+
+    let steps;
+    let tx = '0%', ty = '0%';
+    if (d === 0)      { steps = r + 1; ty = '-' + (steps * 108.7 + 26) + '%'; }
+    else if (d === 1) { steps = n - r; ty = (steps * 108.7 + 26) + '%'; }
+    else if (d === 2) { steps = c + 1; tx = '-' + (steps * 108.7 + 26) + '%'; }
+    else              { steps = n - c; tx = (steps * 108.7 + 26) + '%'; }
+
+    b.classList.remove('hint', 'wrong', 'enter');
+    b.style.setProperty('--tx', tx);
+    b.style.setProperty('--ty', ty);
+    b.style.setProperty('--fly-dur', (150 + steps * 14) + 'ms');
+    void b.offsetWidth;
+    b.classList.add('fly');
+
+    const cleanup = () => { if (b.isConnected) b.remove(); };
+    b.addEventListener('animationend', cleanup, { once: true });
+    setTimeout(cleanup, 700);
+
+    cellEls.delete(r + ',' + c);
+
+    if (state.remaining === 0) {
+      state.locked = true;
+      setTimeout(showClear, 380);
+    }
+  }
+
+  function blocked(r, c, b) {
+    state.lives = Math.max(0, state.lives - 1);
+    renderLives();
+    updateTools();
+    showMinus(r, c);
+
+    b.classList.remove('wrong');
+    void b.offsetWidth;
+    b.classList.add('wrong');
+    clearTimeout(b._wrongTimer);
+    b._wrongTimer = setTimeout(() => b.classList.remove('wrong'), 440);
+
+    if (state.lives === 0) {
+      state.locked = true;
+      setTimeout(showFail, 560);
+    }
+  }
+
+  function useUndo() {
+    if (state.locked || state.undoLeft <= 0) return;
+    if (state.lives >= 3) { toast('잃은 생명이 없어요'); return; }
+    state.lives = Math.min(3, state.lives + 1);
+    state.undoLeft = 0;
+    renderLives();
+    const restored = el.lives.children[state.lives - 1];
+    if (restored) {
+      restored.classList.add('pop');
+      setTimeout(() => restored.classList.remove('pop'), 320);
+    }
+    updateTools();
+    toast('생명 1개를 되돌렸어요');
+  }
+
+  function useHint() {
+    if (state.locked || state.hintLeft <= 0) return;
+    const n = state.n, g = state.grid;
+    const options = [];
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (g[r][c] !== -1 && rayClear(g, n, r, c, g[r][c])) options.push([r, c]);
+    }
+    if (!options.length) return;
+    const pick = options[Math.floor(Math.random() * options.length)];
+    state.hintLeft = 0;
+    state.hintKey = pick[0] + ',' + pick[1];
+    const b = cellEls.get(state.hintKey);
+    if (b) b.classList.add('hint');
+    updateTools();
+    toast('빛나는 화살표를 누르면 빠져요');
+  }
+
+  function saveProgress() {
+    store.setNum(KEYS.level, state.nextLevel);
+    store.setNum(KEYS.best, state.best);
+    store.setNum(KEYS.clears, state.clears);
+  }
+
+  function shareText() {
+    const head = state.clears > 0
+      ? '화살표 탈출 — 최고 레벨 ' + state.best + ' 클리어, 누적 ' + state.clears + '판'
+      : '화살표 탈출 — 레벨 ' + state.level + ' 도전 중';
+    return head + '\n' + GAME_URL;
+  }
+
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  function shareRecord() {
+    const text = shareText();
+    const done = (ok) => { toast(ok ? '복사했어요' : '복사가 안 됐어요. 주소창의 주소를 복사해 주세요'); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text)
+        .then(() => done(true))
+        .catch(() => done(fallbackCopy(text)));
+    } else {
+      done(fallbackCopy(text));
+    }
+  }
+
+  function showClear() {
+    const cleared = state.level;
+    state.best = Math.max(state.best, cleared);
+    state.clears += 1;
+    state.nextLevel = cleared + 1;
+    saveProgress();
+
+    el.overlay.classList.remove('fail');
+    el.ovTitle.textContent = '레벨 ' + cleared + ' 클리어';
+    el.ovSub.textContent = '화살표 ' + state.total + '개를 모두 빼냈어요.';
+    el.ovBtn.textContent = '다음 레벨';
+    el.ovShareBtn.hidden = false;
+    overlayAction = () => startLevel(state.nextLevel);
+    el.overlay.hidden = false;
+  }
+
+  /* 1 일 → 을, 2 이 → 를 처럼 읽는 소리에 맞춘 조사 */
+  function eulReul(num) {
+    if (num % 10 === 0) return '을';
+    return [2, 4, 5, 9].indexOf(num % 10) !== -1 ? '를' : '을';
+  }
+
+  function showFail() {
+    state.nextLevel = state.level;
+    saveProgress();
+
+    el.overlay.classList.add('fail');
+    el.ovTitle.textContent = '생명을 다 잃었어요';
+    el.ovSub.textContent = '레벨 ' + state.level + eulReul(state.level) + ' 다시 시작해요.';
+    el.ovBtn.textContent = '다시 도전';
+    el.ovShareBtn.hidden = false;
+    overlayAction = () => startLevel(state.level);
+    el.overlay.hidden = false;
+  }
+
+  el.undoBtn.addEventListener('click', useUndo);
+  el.hintBtn.addEventListener('click', useHint);
+  el.ovShareBtn.addEventListener('click', shareRecord);
+  el.footShareBtn.addEventListener('click', shareRecord);
+  el.ovBtn.addEventListener('click', () => {
+    const fn = overlayAction;
+    overlayAction = null;
+    if (fn) fn();
+  });
+
+  /* ───────── 시작 ───────── */
+
+  buildHearts();
+
+  state.level = Math.max(1, Math.floor(store.getNum(KEYS.level, 1)));
+  state.best = Math.max(0, Math.floor(store.getNum(KEYS.best, 0)));
+  state.clears = Math.max(0, Math.floor(store.getNum(KEYS.clears, 0)));
+  state.nextLevel = state.level;
+
+  startLevel(state.level);
+})();
+</script>
+</body>
+</html>
