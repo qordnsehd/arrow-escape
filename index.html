@@ -439,6 +439,7 @@
     border:2px solid rgba(255,255,255,.18); border-radius:12px; background:rgba(0,0,0,.3);
     color:var(--ink); font-size:24px; font-weight:800; letter-spacing:9px; text-align:center;
   }
+  .pin-input.pass{ font-size:16px; letter-spacing:1px; }
   .pin-input:focus{ outline:none; border-color:var(--gold); }
   .pin-input.bad{ border-color:#FF6B6B; animation:shake .3s; }
   @keyframes shake{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
@@ -537,12 +538,12 @@
     </div>
   </div>
 
-  <!-- 관리자 잠금 번호 -->
+  <!-- 관리자 열쇠 문구 -->
   <div class="overlay" id="pinSheet" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
-      <h2 id="pinTitle">잠금 번호</h2>
-      <p class="sub" id="pinNote">4자리 번호를 입력해요.</p>
-      <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4자리 잠금 번호">
+      <h2 id="pinTitle">열쇠 문구</h2>
+      <p class="sub" id="pinNote">열쇠 문구를 입력해요.</p>
+      <input id="pinInput" class="pin-input pass" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="열쇠 문구" aria-label="열쇠 문구">
       <button class="main-btn" id="pinOk" type="button">확인</button>
       <button class="ghost-btn" id="pinCancel" type="button">닫기</button>
     </div>
@@ -557,6 +558,7 @@
       <button class="main-btn" id="adminUnlock" type="button">모든 레벨 열기</button>
       <button class="ghost-btn" id="adminReset" type="button">진행·기록 초기화</button>
       <div class="admin-list" id="adminLevels"></div>
+      <button class="ghost-btn" id="adminForget" type="button">이 기기에서 열쇠 지우기</button>
       <button class="ghost-btn" id="adminClose" type="button">닫기</button>
     </div>
   </div>
@@ -662,6 +664,7 @@
     adminLevels: document.getElementById('adminLevels'),
     adminUnlock: document.getElementById('adminUnlock'),
     adminReset: document.getElementById('adminReset'),
+    adminForget: document.getElementById('adminForget'),
     adminClose: document.getElementById('adminClose'),
   };
 
@@ -1537,24 +1540,29 @@
   el.settingsSheet.addEventListener('click', (e) => { if (e.target === el.settingsSheet) { el.settingsSheet.hidden = true; updatePaused(); } });
   el.speedSwitch.addEventListener('click', toggleSpeed);
 
-  /* 비밀 터치: 설정 제목을 2.5초 안에 7번 탭하면 잠금 번호창이 뜸 */
-  const PIN_HASH = 'cd4dc3be25929d87a6011db29e253d6ce02e88bb9f45742a969eb5b5b0125203';
+  /* 비밀 터치: 설정 제목을 2.5초 안에 7번 탭 → 이 기기가 기억된 기기면 바로, 아니면 열쇠 문구 창 */
+  const PASS_HASH = '05b0e20a7e87bb230fddc51291b5bf55cbe22068012123797148e8916be64b4d';
+  const PASS_KEY = 'gwasal.adminKey';
   const SECRET_TAPS = 7, SECRET_MS = 2500;
   let tapTimes = [];
+  function adminRemembered() {
+    try { return localStorage.getItem(PASS_KEY) === PASS_HASH; } catch (e) { return false; }
+  }
   el.settingsTitle.addEventListener('click', () => {
     const now = Date.now();
     tapTimes = tapTimes.filter(t => now - t < SECRET_MS);
     tapTimes.push(now);
     if (tapTimes.length >= SECRET_TAPS) {
       tapTimes = [];
-      openPin();
+      if (adminRemembered()) openAdmin();
+      else openPin();
     }
   });
 
   function openPin() {
     el.pinInput.value = '';
     el.pinInput.classList.remove('bad');
-    el.pinNote.textContent = '4자리 번호를 입력해요.';
+    el.pinNote.textContent = '열쇠 문구를 입력해요.';
     el.pinSheet.hidden = false;
     updatePaused();
     setTimeout(() => el.pinInput.focus(), 60);
@@ -1570,18 +1578,19 @@
   }
   async function tryPin() {
     const v = el.pinInput.value.trim();
-    if (!/^[0-9]{4}$/.test(v)) {
-      el.pinNote.textContent = '4자리 숫자로 입력해요.';
+    if (!v) {
+      el.pinNote.textContent = '열쇠 문구를 입력해요.';
       el.pinInput.classList.add('bad');
       return;
     }
     const h = await sha256Hex(v);
-    if (h === PIN_HASH) {
+    if (h === PASS_HASH) {
+      try { localStorage.setItem(PASS_KEY, PASS_HASH); } catch (e) {}
       el.pinSheet.hidden = true;
       el.pinInput.value = '';
       openAdmin();
     } else {
-      el.pinNote.textContent = '번호가 맞지 않아요.';
+      el.pinNote.textContent = '열쇠 문구가 맞지 않아요.';
       el.pinInput.value = '';
       el.pinInput.classList.remove('bad');
       void el.pinInput.offsetWidth;
@@ -1598,6 +1607,11 @@
   el.adminSheet.addEventListener('click', (e) => { if (e.target === el.adminSheet) closeAdmin(); });
   el.adminUnlock.addEventListener('click', unlockAllLevels);
   el.adminReset.addEventListener('click', resetProgress);
+  el.adminForget.addEventListener('click', () => {
+    try { localStorage.removeItem(PASS_KEY); } catch (e) {}
+    closeAdmin();
+    toast('이 기기에서 열쇠를 지웠어요');
+  });
 
   el.lvBtn.addEventListener('click', () => openLevelSheet());
   el.levelClose.addEventListener('click', () => { el.levelSheet.hidden = true; updatePaused(); });
